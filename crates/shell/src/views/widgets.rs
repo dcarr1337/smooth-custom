@@ -26,6 +26,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
+            Island::Pc => (360.0, PAD * 2.0 + 34.0 + facts(st).len().max(1) as f32 * 30.0 + 12.0 + if smooth_platform::argus::program().is_some() { 44.0 } else { 0.0 }),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
@@ -130,6 +131,25 @@ pub fn draw(ui: &mut Ui, w: &What) {
             a.cut_top(6.0);
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
         }
+        Island::Pc => {
+            title(ui, &mut a, tr("PC stats"), "Argus");
+            a.cut_top(4.0);
+            let all = facts(st);
+            if all.is_empty() {
+                ui.text(tr("Argus does not answer"), a.cut_top(30.0), 13.0, 400, c.dim);
+            }
+            for (k, v) in all {
+                let mut r = a.cut_top(30.0);
+                let w = ui.p.measure(&v, 13.0, 600) + 4.0;
+                ui.right(&v, r.cut_right(w), 13.0, 600, c.text);
+                r.cut_right(8.0);
+                ui.text(&k, r, 13.0, 400, c.dim);
+            }
+            if let Some(p) = smooth_platform::argus::program() {
+                a.cut_top(12.0);
+                ui.button(a.cut_top(34.0), None, tr("Open Argus"), Kind::Normal, Act::Url(p.to_string_lossy().into_owned()));
+            }
+        }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
@@ -158,6 +178,38 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+/// What Argus knows, a line each.
+fn facts(st: &State) -> Vec<(String, String)> {
+    let Some(r) = &st.argus else { return vec![] };
+    let mut all = vec![];
+    let mut put = |k: &str, v: String| all.push((k.to_string(), v));
+    if let Some(t) = r.cpu_celsius {
+        put(tr("CPU temperature"), celsius(t));
+    }
+    if let Some(w) = r.cpu_watts {
+        put(tr("CPU power"), watts(w));
+    }
+    for g in &r.gpus {
+        put(&g.name, percent(g.load));
+        if g.total > 0 {
+            put(tr("GPU memory"), format!("{} / {}", bytes(g.used), bytes(g.total)));
+        }
+        if let Some(t) = g.celsius {
+            put(tr("GPU temperature"), celsius(t));
+        }
+        if let Some(w) = g.watts {
+            put(tr("GPU power"), watts(w));
+        }
+    }
+    for d in &r.drives {
+        let v: Vec<_> = [d.active.map(|a| tr("{} busy").replace("{}", &percent(a))), d.celsius.map(celsius)].into_iter().flatten().collect();
+        if !v.is_empty() {
+            put(&d.model, v.join(", "));
+        }
+    }
+    all
 }
 
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {

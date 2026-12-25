@@ -368,6 +368,8 @@ pub struct State {
     pub in_use: os::privacy::InUse,
 
     pub stats: os::stats::Stats,
+    /// What Argus measures, while it answers.
+    pub argus: Option<smooth_core::argus::Readings>,
     /// The dark half of a flashing warning.
     pub flash: bool,
     pub cpu: VecDeque<f32>,
@@ -455,6 +457,7 @@ impl State {
             plans: vec![],
             in_use: Default::default(),
             stats: Default::default(),
+            argus: None,
             flash: false,
             cpu: Default::default(),
             traffic: Default::default(),

@@ -33,6 +33,8 @@ pub enum Msg {
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    /// What Argus measures, if it is there.
+    Argus(Option<smooth_core::argus::Readings>),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -204,6 +206,20 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
             }
             let now = s.sample();
             link.send(Msg::Stats(now, top.map(|m| s.top(6, m))));
+        }
+    });
+    tx
+}
+
+/// Asks Argus for its readings. On a thread of its own, so that ours never wait for it.
+pub fn argus(link: &Link) -> Sender<()> {
+    let (tx, rx) = channel();
+    let link = link.clone();
+    thread("argus", move || {
+        let mut a = os::argus::Client::default();
+        while rx.recv().is_ok() {
+            while rx.try_recv().is_ok() {}
+            link.send(Msg::Argus(a.read()));
         }
     });
     tx

@@ -119,6 +119,7 @@ pub struct Services {
     pub notes: Sender<notify::Cmd>,
     pub light: Sender<power::Cmd>,
     pub stats: Sender<Option<bool>>,
+    pub argus: Sender<()>,
     pub clips: Sender<()>,
     pub loader: Loader,
 }
@@ -241,6 +242,7 @@ impl App {
             notes: notify::start(link.post(Msg::Notes)),
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
+            argus: jobs::argus(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
@@ -530,6 +532,9 @@ impl App {
                     _ => None,
                 };
                 let _ = self.to.stats.send(top);
+                if self.st.cfg.bar.enabled(Island::Pc) {
+                    let _ = self.to.argus.send(());
+                }
             }
             Tick::Pill => {
                 let now = Instant::now();
@@ -901,6 +906,12 @@ impl App {
                     st.top = t;
                 }
                 self.dirty |= topic::STATS;
+            }
+            Msg::Argus(r) => {
+                if st.argus != r {
+                    st.argus = r;
+                    self.dirty |= topic::STATS;
+                }
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Dragged => self.drag_on(),
@@ -1532,7 +1543,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
+            What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Pc) => {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }

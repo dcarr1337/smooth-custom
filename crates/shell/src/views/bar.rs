@@ -177,15 +177,26 @@ pub fn speed(v: f64) -> String {
 
 /// One reading of the PC island.
 pub struct Load {
+    /// Whose panel it opens; the graphics card has the one of the whole island.
     pub of: Island,
+    name: &'static str,
     glyph: char,
     v: f32,
     /// Bad enough to flash.
     pub bad: bool,
     words: String,
 }
-/// Processor, memory, the fullest disk and the network.
-pub fn loads(st: &State) -> [Load; 4] {
+pub fn celsius(v: f32) -> String {
+    format!("{v:.0} °C")
+}
+pub fn watts(v: f32) -> String {
+    format!("{v:.0} W")
+}
+/// Processor, memory, the fullest disk and the network; the graphics card and temperatures too while Argus answers.
+pub fn loads(st: &State) -> Vec<Load> {
+    let more = st.argus.as_ref();
+    let words = |all: Vec<Option<String>>| all.into_iter().flatten().collect::<Vec<_>>().join(", ");
+    let name = super::settings::island_name;
     let s = &st.stats;
     let full = |d: &smooth_platform::stats::Disk| if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
     let mem = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
@@ -194,19 +205,41 @@ pub fn loads(st: &State) -> [Load; 4] {
     // There is no telling what the line could do, so the busiest moment of late is the measure.
     let peak = st.traffic.iter().map(|t| t.0.max(t.1)).fold(1024.0 * 1024.0, f32::max);
     let online = st.net.online;
-    [
+    let hot = more.is_some_and(|m| m.throttling || m.cpu_celsius.is_some_and(|t| t >= 95.0));
+    let mut all = vec![
         // One busy moment is nothing to worry about.
-        Load { of: Island::Cpu, glyph: g::CPU, v: s.cpu, bad: st.cpu.len() > 1 && st.cpu.iter().rev().take(2).all(|v| *v >= 0.9), words: percent(s.cpu) },
-        Load { of: Island::Memory, glyph: g::MEMORY, v: mem, bad: mem >= 0.9, words: detail(st, Island::Memory) },
-        Load { of: Island::Disk, glyph: g::DISK, v: fullest, bad: fullest >= 0.95, words: disk.map_or(String::new(), |d| format!("{}: {} {}", d.letter, bytes(d.free), tr("free"))) },
+        Load {
+            of: Island::Cpu,
+            name: name(Island::Cpu),
+            glyph: g::CPU,
+            v: s.cpu,
+            bad: hot || st.cpu.len() > 1 && st.cpu.iter().rev().take(2).all(|v| *v >= 0.9),
+            words: words(vec![Some(percent(s.cpu)), more.and_then(|m| m.cpu_celsius).map(celsius), more.and_then(|m| m.cpu_watts).map(watts)]),
+        },
+        Load { of: Island::Memory, name: name(Island::Memory), glyph: g::MEMORY, v: mem, bad: mem >= 0.9, words: detail(st, Island::Memory) },
+        Load { of: Island::Disk, name: name(Island::Disk), glyph: g::DISK, v: fullest, bad: fullest >= 0.95, words: disk.map_or(String::new(), |d| format!("{}: {} {}", d.letter, bytes(d.free), tr("free"))) },
         Load {
             of: Island::Network,
+            name: name(Island::Network),
             glyph: if online { g::NETWORK } else { g::OFFLINE },
             v: if online { s.down.max(s.up) as f32 / peak } else { 1.0 },
             bad: !online,
             words: if online { detail(st, Island::Network) } else { tr("Not connected").into() },
         },
-    ]
+    ];
+    if let Some(g) = more.and_then(|m| m.gpu()) {
+        // Games are meant to use all of it, so only heat is bad.
+        let l = Load {
+            of: Island::Pc,
+            name: tr("GPU"),
+            glyph: g::SCREEN,
+            v: g.load,
+            bad: g.celsius.is_some_and(|t| t >= 90.0),
+            words: words(vec![Some(percent(g.load)), g.celsius.map(celsius), g.watts.map(watts)]),
+        };
+        all.insert(1, l);
+    }
+    all
 }
 
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
@@ -321,22 +354,25 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Pc => {
             f.gap(8.5);
-            for (n, l) in loads(st).into_iter().enumerate() {
-                f.gap(if n > 0 { 8.0 } else { 0.0 });
-                f.add(24.0, |ui, r| {
+            let all = loads(st);
+            // One more makes them smaller, not the island wider.
+            let (size, gap) = if all.len() > 4 { (20.0, 5.0) } else { (24.0, 8.0) };
+            for (n, l) in all.into_iter().enumerate() {
+                f.gap(if n > 0 { gap } else { 0.0 });
+                f.add(size, |ui, r| {
                     let lit = l.bad && !st.flash;
                     let col = match l.of {
                         _ if l.bad => c.bad.alpha(if lit { 1.0 } else { 0.35 }),
-                        Island::Network => c.accent,
+                        Island::Network | Island::Pc => c.accent,
                         _ => load_color(&c, l.v),
                     };
                     if lit {
-                        ui.p.circle(r.cx(), r.cy(), 12.0, c.bad.alpha(0.4));
+                        ui.p.circle(r.cx(), r.cy(), size / 2.0, c.bad.alpha(0.4));
                     }
-                    ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, l.v.clamp(0.0, 1.0), col, c.track);
-                    ui.p.icon(l.glyph, r, 10.0, if lit { c.text } else { c.dim });
-                    let name = super::settings::island_name(l.of);
-                    let s = ui.spot(rect(r.x - 4.0, 4.0, r.w + 8.0, r.h - 8.0), name, 16.0, Act::Toggle(What::Widget(l.of)));
+                    ui.p.ring(r.cx(), r.cy(), size / 2.0 - 1.0, size / 10.0, l.v.clamp(0.0, 1.0), col, c.track);
+                    ui.p.icon(l.glyph, r, size / 2.4, if lit { c.text } else { c.dim });
+                    let name = l.name;
+                    let s = ui.spot(rect(r.x - gap / 2.0, 4.0, r.w + gap, r.h - 8.0), name, 16.0, Act::Toggle(What::Widget(l.of)));
                     s.alt = Act::Open(What::Menu(Menu::Bar(i)));
                     s.tip = Some(format!("{name}: {}", l.words));
                     s.detail = l.words;

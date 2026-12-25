@@ -8,6 +8,8 @@
 >
 > - Start, the clock's panel and quick settings open above the bar instead of over it.
 > - A small **PC stats** pill shows processor, memory, disk and network, and flashes red when something is wrong.
+> - With [Argus](https://github.com/Ray-lea/Argus) running and its **Allow AI clients** setting on, that pill also shows the graphics card,
+>   temperatures and power. It only reads, over a local pipe; without Argus the pill works as before.
 > - The weather sits between the system buttons and the date, and the processor is called CPU.
 > - The keyboard frame no longer stays on the bar after a panel closes.
 >

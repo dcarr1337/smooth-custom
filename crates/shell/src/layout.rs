@@ -270,6 +270,15 @@ mod tests {
         st.net.online = false;
         assert_eq!(bad(&st), [Island::Cpu, Island::Memory, Island::Disk, Island::Network]);
         assert_eq!(bar::size(&st, &sh, ctx, Island::Pc).0, 137.0, "it does not twitch");
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        st.net.online = true;
+        let gpu = smooth_core::argus::Gpu { load: 1.0, celsius: Some(70.0), ..Default::default() };
+        st.argus = Some(smooth_core::argus::Readings { cpu_celsius: Some(60.0), gpus: vec![gpu], ..Default::default() });
+        assert_eq!((bar::loads(&st).len(), bad(&st)), (5, vec![]), "a busy graphics card is fine");
+        assert_eq!(bar::size(&st, &sh, ctx, Island::Pc).0, 137.0, "Argus does not make it wider");
+        let a = st.argus.as_mut().unwrap();
+        (a.throttling, a.gpus[0].celsius) = (true, Some(92.0));
+        assert_eq!(bad(&st), [Island::Cpu, Island::Pc], "too hot");
     }
     #[test]
     fn panels_and_menus_stay_on_the_screen() {
