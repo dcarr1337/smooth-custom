@@ -368,6 +368,8 @@ pub struct State {
     pub in_use: os::privacy::InUse,
 
     pub stats: os::stats::Stats,
+    /// The dark half of a flashing warning.
+    pub flash: bool,
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
@@ -453,6 +455,7 @@ impl State {
             plans: vec![],
             in_use: Default::default(),
             stats: Default::default(),
+            flash: false,
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],

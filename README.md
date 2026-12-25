@@ -2,6 +2,18 @@
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
 
+> **This is a personal, modified version of [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors**, not the
+> official one. It is based on 0.4.1 with the left/right alignment from ardakrt's
+> [pull request 74](https://github.com/fursonek/smooth/pull/74), and was changed on 25 December 2026:
+>
+> - Start, the clock's panel and quick settings open above the bar instead of over it.
+> - A small **PC stats** pill shows processor, memory, disk and network, and flashes red when something is wrong.
+> - The weather sits between the system buttons and the date, and the processor is called CPU.
+> - The keyboard frame no longer stays on the bar after a panel closes.
+>
+> The built-in updater still follows the official project, so an update replaces these changes. The licence is unchanged: GPL v3, see
+> [LICENSE](LICENSE).
+
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program

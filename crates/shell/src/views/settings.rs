@@ -175,13 +175,14 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
         Island::Memory => tr("Memory"),
-        Island::Cpu => tr("Processor"),
+        Island::Cpu => tr("CPU"),
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Pc => tr("PC stats"),
     }
 }
 
@@ -455,6 +456,7 @@ fn island_icon(i: Island) -> char {
         Island::Github => g::CODE,
         Island::ScreenTime => g::TIMER,
         Island::Wallpaper => g::PICTURE,
+        Island::Pc => g::SPEED,
     }
 }
 

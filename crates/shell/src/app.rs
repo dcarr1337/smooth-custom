@@ -38,6 +38,8 @@ pub enum Tick {
     Minute,
     Second,
     Stats,
+    /// A warning on the PC island goes on or off.
+    Flash,
     /// Something the pill shows has run out.
     Pill,
     Windows,
@@ -446,7 +448,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Pc);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.visible().any(|i| measured(&i));
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
@@ -462,6 +464,14 @@ impl App {
             );
         } else if !stats {
             self.cancel(Tick::Stats);
+        }
+        // Without animations a warning stays lit.
+        let alarm = bar && !self.motion.reduced && self.st.cfg.bar.enabled(Island::Pc) && crate::views::bar::loads(&self.st).iter().any(|l| l.bad);
+        if !alarm {
+            self.cancel(Tick::Flash);
+            self.st.flash = false;
+        } else if !self.waiting(Tick::Flash) {
+            self.after(Tick::Flash, 600);
         }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
@@ -508,6 +518,10 @@ impl App {
                     self.timer_done();
                 }
                 self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+            }
+            Tick::Flash => {
+                self.st.flash ^= true;
+                self.dirty |= topic::STATS;
             }
             Tick::Stats => {
                 let top = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -1438,12 +1452,13 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
-            What::Windows(_) => Island::Apps,
+            What::Windows(_) | What::Start => Island::Apps,
+            What::Home | What::Clips | What::Update if !self.st.cfg.bar.enabled(Island::Pill) => Island::Status,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            s.island(island).or_else(|| s.island(Island::Pill))
+            [island, Island::Pill, Island::Status, Island::Apps].into_iter().find_map(|i| s.island(i))
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
@@ -1451,7 +1466,7 @@ impl App {
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
-        self.focus = None;
+        self.show_focus(None);
         self.set_field(None);
         if fresh || was {
             self.prepare(&what);
@@ -1544,7 +1559,7 @@ impl App {
             self.set(|c| c.general.welcomed = true);
         }
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
-        self.focus = None;
+        self.show_focus(None);
         self.soft = false;
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
@@ -1560,14 +1575,14 @@ impl App {
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
-            self.focus = None;
+            self.show_focus(None);
             self.dirty |= topic::VIEW;
         }
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
-        self.focus = None;
+        self.show_focus(None);
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {

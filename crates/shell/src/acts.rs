@@ -49,7 +49,9 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = matches!(w, What::Widget(smooth_core::config::Island::Apps)).then_some(at.from);
+                    let apps = matches!(w, What::Widget(smooth_core::config::Island::Apps));
+                    let above = matches!(at.slot, Slot::Bar(_)) && matches!(w, What::Widget(_) | What::Home);
+                    let from = (apps || above).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }

@@ -86,6 +86,14 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
     let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+/// Start opens above its button, level with the left end of the apps. While those are hidden it opens
+/// where the bar would begin.
+pub fn start(st: &State, ctx: Ctx, apps: Option<Rect>, s: (f32, f32)) -> Rect {
+    let line = if st.cfg.bar.edge == Edge::Bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
+    let from = apps.unwrap_or(rect(MARGIN, line - bar::H / 2.0, 0.0, bar::H));
+    let r = above(st, ctx, from, s, 10.0);
+    rect(from.x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), r.y, r.w, r.h)
+}
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
@@ -215,6 +223,54 @@ mod tests {
         }
     }
 
+    #[test]
+    fn start_opens_from_the_apps_and_leaves_the_bar_free() {
+        let sh = shared();
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1280.0, 600.0)] {
+            let (mut ctx, mut st) = screen(w, h);
+            st.tasks.resize(6, Default::default());
+            st.cfg.bar.apps_left();
+            for edge in [Edge::Bottom, Edge::Top] {
+                st.cfg.bar.edge = edge;
+                for align in [BarAlign::Split, BarAlign::Left, BarAlign::Center, BarAlign::Right] {
+                    st.cfg.bar.align = align;
+                    let bar = islands(&st, &sh, &mut ctx, None);
+                    let apps = bar.iter().find(|i| i.0 == Island::Apps).unwrap().1;
+                    let size = crate::views::start::size(&st, ctx);
+                    for home in [Some(apps), None] {
+                        let r = start(&st, ctx, home, size);
+                        assert!(r.x >= MARGIN && r.right() <= w - MARGIN && r.y >= 0.0 && r.bottom() <= h, "{r:?} on {w}x{h}");
+                        let free = if edge == Edge::Bottom { r.bottom() <= apps.y } else { r.y >= apps.bottom() };
+                        assert!(free, "{r:?} covers {apps:?} on {w}x{h}");
+                    }
+                    if matches!(align, BarAlign::Split | BarAlign::Left) {
+                        assert_eq!(start(&st, ctx, Some(apps), size).x, apps.x);
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn the_pc_island_is_small_and_warns_only_when_it_should() {
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let bad = |st: &State| bar::loads(st).iter().filter(|l| l.bad).map(|l| l.of).collect::<Vec<_>>();
+        let disk = |letter, free| smooth_platform::stats::Disk { letter, label: String::new(), free, total: 100 };
+        st.net.online = true;
+        st.stats.mem_total = 100;
+        st.stats.mem_used = 60;
+        st.stats.disks = vec![disk('C', 50), disk('D', 20)];
+        st.cpu.extend([0.2, 0.95]);
+        assert_eq!(bad(&st), [], "one busy moment");
+        assert_eq!(bar::size(&st, &sh, ctx, Island::Pc).0, 137.0);
+        st.cpu.push_back(0.97);
+        assert_eq!(bad(&st), [Island::Cpu]);
+        st.stats.mem_used = 93;
+        st.stats.disks[1].free = 2;
+        st.net.online = false;
+        assert_eq!(bad(&st), [Island::Cpu, Island::Memory, Island::Disk, Island::Network]);
+        assert_eq!(bar::size(&st, &sh, ctx, Island::Pc).0, 137.0, "it does not twitch");
+    }
     #[test]
     fn panels_and_menus_stay_on_the_screen() {
         let (ctx, st) = screen(1366.0, 768.0);

@@ -172,6 +172,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
+            // The warnings of the PC island: `pc-ok`, `pc-cpu`, `pc-all`; `pc-cpu-dim` is the dark half of the flash.
+            Some(("pc", mode)) => {
+                let (of, dim) = mode.strip_suffix("-dim").map_or((mode, false), |m| (m, true));
+                let on = |s: &str| of == s || of == "all";
+                st.flash = dim;
+                st.cpu = [if on("cpu") { 0.9 } else { 0.19 }; 2].into();
+                st.traffic = [(2.4e6, 1e5)].into();
+                st.net.online = !on("network");
+                st.stats.cpu = st.cpu[0];
+                (st.stats.mem_total, st.stats.mem_used) = (100, if on("memory") { 90 } else { 30 });
+                st.stats.disks = vec![os::stats::Disk { letter: 'C', label: String::new(), total: 100, free: if on("disk") { 5 } else { 29 } }];
+                What::Island(Island::Pc)
+            }
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
                 if mode != "music" {

@@ -126,14 +126,14 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
-        Island::Cpu => w("Processor"),
+        Island::Cpu => w("CPU"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::Status | Island::Apps => None,
+        Island::Status | Island::Apps | Island::Pc => None,
     }
 }
 
@@ -173,6 +173,40 @@ pub fn limit(ai: &Ai, used: f32) -> String {
 }
 pub fn speed(v: f64) -> String {
     format!("{}/s", bytes(v as u64))
+}
+
+/// One reading of the PC island.
+pub struct Load {
+    pub of: Island,
+    glyph: char,
+    v: f32,
+    /// Bad enough to flash.
+    pub bad: bool,
+    words: String,
+}
+/// Processor, memory, the fullest disk and the network.
+pub fn loads(st: &State) -> [Load; 4] {
+    let s = &st.stats;
+    let full = |d: &smooth_platform::stats::Disk| if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
+    let mem = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
+    let disk = s.disks.iter().max_by(|a, b| full(a).total_cmp(&full(b)));
+    let fullest = disk.map_or(0.0, full);
+    // There is no telling what the line could do, so the busiest moment of late is the measure.
+    let peak = st.traffic.iter().map(|t| t.0.max(t.1)).fold(1024.0 * 1024.0, f32::max);
+    let online = st.net.online;
+    [
+        // One busy moment is nothing to worry about.
+        Load { of: Island::Cpu, glyph: g::CPU, v: s.cpu, bad: st.cpu.len() > 1 && st.cpu.iter().rev().take(2).all(|v| *v >= 0.9), words: percent(s.cpu) },
+        Load { of: Island::Memory, glyph: g::MEMORY, v: mem, bad: mem >= 0.9, words: detail(st, Island::Memory) },
+        Load { of: Island::Disk, glyph: g::DISK, v: fullest, bad: fullest >= 0.95, words: disk.map_or(String::new(), |d| format!("{}: {} {}", d.letter, bytes(d.free), tr("free"))) },
+        Load {
+            of: Island::Network,
+            glyph: if online { g::NETWORK } else { g::OFFLINE },
+            v: if online { s.down.max(s.up) as f32 / peak } else { 1.0 },
+            bad: !online,
+            words: if online { detail(st, Island::Network) } else { tr("Not connected").into() },
+        },
+    ]
 }
 
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
@@ -249,13 +283,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.detail = detail;
                 }
             };
-            if let Some(w) = &st.weather {
-                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
-                    f.gap(5.0);
-                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
-                });
-            }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
@@ -276,6 +303,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
+            if let Some(w) = &st.weather {
+                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
+                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                    f.gap(5.0);
+                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                });
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
@@ -283,6 +317,32 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
             });
             f.gap(6.0);
+            return;
+        }
+        Island::Pc => {
+            f.gap(8.5);
+            for (n, l) in loads(st).into_iter().enumerate() {
+                f.gap(if n > 0 { 8.0 } else { 0.0 });
+                f.add(24.0, |ui, r| {
+                    let lit = l.bad && !st.flash;
+                    let col = match l.of {
+                        _ if l.bad => c.bad.alpha(if lit { 1.0 } else { 0.35 }),
+                        Island::Network => c.accent,
+                        _ => load_color(&c, l.v),
+                    };
+                    if lit {
+                        ui.p.circle(r.cx(), r.cy(), 12.0, c.bad.alpha(0.4));
+                    }
+                    ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, l.v.clamp(0.0, 1.0), col, c.track);
+                    ui.p.icon(l.glyph, r, 10.0, if lit { c.text } else { c.dim });
+                    let name = super::settings::island_name(l.of);
+                    let s = ui.spot(rect(r.x - 4.0, 4.0, r.w + 8.0, r.h - 8.0), name, 16.0, Act::Toggle(What::Widget(l.of)));
+                    s.alt = Act::Open(What::Menu(Menu::Bar(i)));
+                    s.tip = Some(format!("{name}: {}", l.words));
+                    s.detail = l.words;
+                });
+            }
+            f.gap(8.5);
             return;
         }
         _ => {}
