@@ -74,6 +74,10 @@ and values for screen readers, and no movement when Windows is told to show no a
 
 Each of these can be handed back to Windows in the settings.
 
+In *Settings → Islands*, choose which islands to show and how to align them. *Split* puts the first island on the left
+and the others on the right. Drag the Start button to move the apps together, or drag an icon to move just that app.
+Turn off *Show greeting* to hide the pill while it is idle. If you hide every island, open Smooth again to reach settings.
+
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*.
 
 ## Your taskbar always comes back
